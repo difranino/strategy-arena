@@ -1,0 +1,53 @@
+name: Trend Bot
+
+on:
+  schedule:
+    - cron: "6 0,4,8,12,16,20 * * *"   # a few minutes after every 4h candle closes (UTC)
+  workflow_dispatch:                    # "Run workflow" button
+
+permissions:
+  contents: write
+
+concurrency:
+  group: trend-bot
+  cancel-in-progress: false
+
+jobs:
+  signal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Load saved bot state
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          ref: trend-bot-data
+          path: trend_state
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install
+        run: pip install -q pandas numpy
+
+      - name: Work out positions
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python trend_bot/run_bot.py trend_state
+
+      - name: Save bot state
+        run: |
+          cd trend_state
+          [ -d .git ] || git init -q
+          git checkout -q -B trend-bot-data
+          git remote remove origin 2>/dev/null || true
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git config user.name "trend-bot"
+          git config user.email "trend-bot@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Trend bot update" || true
+          git push -q origin HEAD:trend-bot-data

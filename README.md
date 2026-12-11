@@ -7,3 +7,7 @@ Well-known trading strategies compete in four leagues (Nasdaq futures, stocks, c
 - To update now: **Actions → Strategy City → Run workflow**.
 
 A testing lab, not trading advice.
+
+## Trend Bot
+
+`trend_bot/` is a separate BTC + ETH signal bot that runs every 4 hours and sends Telegram alerts when the position should change. See [trend_bot/README.md](trend_bot/README.md) for the rules, backtest and setup.
