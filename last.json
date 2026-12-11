@@ -1,5 +1,6 @@
 {
  "time": "Fri 11 Dec 20:00 UTC",
+ "mode": "long_only",
  "targets": {
   "BTC": 0.0,
   "ETH": 0.0
