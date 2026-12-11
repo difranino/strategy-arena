@@ -10,3 +10,9 @@
 5. Watch **New → NinjaScript Output** for ENTER / EXIT / NET POSITION lines.
 
 Start on a **Sim101** or **Playback** account for a week before using the Lucid account. Keep the news-day list at the top of the file updated each year.
+
+# Setup1LadderBot8 (NinjaTrader 8) — recommended
+
+Same 8 strategies with **Setup 1** exits (each strategy's own stop and take-profit) plus the **daily profit ladder**: at +$100 for the day the day's stop moves to $0, at +$400 to +$250; if the day falls back to that level everything is closed and the bot stops for the day. No new trades after −$500 closed or 3 losses in a row. Same CPI / jobs / Fed / holiday skip list and 4:00 PM flat.
+
+Install exactly like Setup2Bot8 (name the new strategy `Setup1LadderBot8`). Use one bot per account; don't run both bots, or Orion, on the same account.
