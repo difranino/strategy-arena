@@ -15,6 +15,7 @@ import botcore
 COINS = {"BTC": "BTCUSDT", "ETH": "ETHUSDT"}
 DAYS = 160          # enough history for the 90-day rule + 60-day volatility
 EXAMPLE_BALANCE = 1000
+MODE = os.environ.get("BOT_MODE", "long_only")   # "long_only" (Kraken Pro spot) or "long_short" (futures)
 
 
 def get_json(url):
@@ -79,6 +80,20 @@ def live_targets(hourly, last_close):
     return T.loc[last_close], scale.loc[last_close]
 
 
+def live_long_only(hourly, last_close):
+    h = {}
+    for c, df in hourly.items():
+        df = df[df.index < last_close]
+        px = df.close.iloc[-1]
+        h[c] = pd.concat([df, pd.DataFrame({"open": px, "high": px, "low": px, "close": px}, index=[last_close])])
+    T, V = botcore.long_only_targets(h)
+    return T.loc[last_close], V.loc[last_close]
+
+
+def describe_lo(x):
+    return "HOLD (half your pot in this coin)" if x > 0 else "CASH (none of this coin)"
+
+
 def describe(x):
     if x == 0:
         return "FLAT (no position)"
@@ -100,33 +115,49 @@ def main(state_dir):
     for coin, sym in COINS.items():
         hourly[coin], src = load(coin, sym); srcs.add(src)
     last_close = min(df.index[-1] for df in hourly.values()) + pd.Timedelta(hours=1)
-    T, scale = live_targets(hourly, last_close)
+    if MODE == "long_only":
+        T, votes = live_long_only(hourly, last_close)
+        scale = None
+        desc = describe_lo
+    else:
+        T, scale = live_targets(hourly, last_close)
+        votes = None
+        desc = describe
     now_t = {c: float(T[c]) + 0.0 for c in COINS}
     prices = {c: float(hourly[c].close.iloc[-1]) for c in COINS}
-
     state_file = os.path.join(state_dir, "last.json")
     prev = json.load(open(state_file)) if os.path.exists(state_file) else None
+    if prev and prev.get("mode", "long_short") != MODE:
+        prev = None   # mode changed: start fresh
     changed = prev is None or any(prev["targets"].get(c) != now_t[c] for c in COINS)
 
     stamp = last_close.strftime("%a %d %b %H:%M UTC")
-    lines = [f"Trend Bot - {stamp}"]
+    lines = [f"Trend Bot ({'long-only, Kraken Pro' if MODE == 'long_only' else 'long/short'}) - {stamp}"]
+    actions = []
     for c in COINS:
         was = prev["targets"].get(c) if prev else None
-        tag = "" if was is None or was == now_t[c] else f"  (was {describe(was)})"
-        lines.append(f"{c}: {describe(now_t[c])}{tag}  price ${prices[c]:,.0f}")
-    total = sum(abs(v) for v in now_t.values())
-    lines.append(f"Total exposure: {total:g}x balance")
-    ex = ", ".join(f"{c} £{abs(now_t[c]) * EXAMPLE_BALANCE:,.0f} {'long' if now_t[c] > 0 else 'short' if now_t[c] < 0 else ''}".strip()
-                   for c in COINS)
-    lines.append(f"Example with £{EXAMPLE_BALANCE:,}: {ex}")
-    lines.append("Use cross margin. Change your positions to match, then do nothing until the next message.")
-    msg = "\n".join(lines)
+        extra = f"  [{int(round(votes[c] * 10))}/10 rules up]" if votes is not None else ""
+        lines.append(f"{c}: {desc(now_t[c])}  price ${prices[c]:,.0f}{extra}")
+        if MODE == "long_only" and was is not None and was != now_t[c]:
+            actions.append(f"BUY {c} with half your pot (limit order near ${prices[c]:,.0f})" if now_t[c] > 0
+                           else f"SELL all your {c} to cash (limit order near ${prices[c]:,.0f})")
+    if MODE == "long_only":
+        lines.append("Rule: each coin gets half of your pot when it says HOLD. New monthly money goes into the coins on HOLD, else stays cash.")
+        lines.append("On Kraken Pro use LIMIT orders (lower maker fee).")
+    else:
+        total = sum(abs(v) for v in now_t.values())
+        lines.append(f"Total exposure: {total:g}x balance")
+        ex = ", ".join(f"{c} £{abs(now_t[c]) * EXAMPLE_BALANCE:,.0f} {'long' if now_t[c] > 0 else 'short' if now_t[c] < 0 else ''}".strip()
+                       for c in COINS)
+        lines.append(f"Example with £{EXAMPLE_BALANCE:,}: {ex}")
+        lines.append("Use cross margin. Change your positions to match, then do nothing until the next message.")
+    msg = "\n".join((["DO THIS NOW: " + a for a in actions] + [""] if actions else []) + lines)
 
     if changed:
         send_telegram(("POSITION CHANGE\n" if prev else "BOT STARTED\n") + msg)
     print(msg)
 
-    json.dump({"time": stamp, "targets": now_t, "prices": prices}, open(state_file, "w"), indent=1)
+    json.dump({"time": stamp, "mode": MODE, "targets": now_t, "prices": prices}, open(state_file, "w"), indent=1)
     hist = os.path.join(state_dir, "history.csv")
     new = not os.path.exists(hist)
     same_candle = (not new) and pd.read_csv(hist).time.iloc[-1] == last_close.isoformat()
@@ -140,13 +171,15 @@ def main(state_dir):
         f.write(f"Updated after the 4h candle that closed **{stamp}** (data: {', '.join(sorted(srcs))}).\n\n")
         f.write("| Coin | Hold now | Price |\n|---|---|---|\n")
         for c in COINS:
-            f.write(f"| {c} | **{describe(now_t[c])}** | ${prices[c]:,.0f} |\n")
-        f.write(f"\nTotal exposure: {total:g}x balance. Portfolio volatility scale: {float(scale):.2f}\n\n")
-        f.write("Sizes are a multiple of your whole account balance. Use cross margin.\n\n")
+            f.write(f"| {c} | **{desc(now_t[c])}** | ${prices[c]:,.0f} |\n")
+        if MODE == "long_only":
+            f.write("\nMode: long-only (Kraken Pro spot). HOLD = half your pot in that coin, CASH = none.\n\n")
+        else:
+            f.write(f"\nTotal exposure: {sum(abs(v) for v in now_t.values()):g}x balance. Volatility scale: {float(scale):.2f}. Use cross margin.\n\n")
         f.write("Last 10 changes:\n\n")
         h = pd.read_csv(hist)
         for _, r in h[h.changed == 1].tail(10).iloc[::-1].iterrows():
-            f.write(f"- {r.time[:16]}: BTC {describe(r.btc_target)}, ETH {describe(r.eth_target)}\n")
+            f.write(f"- {r.time[:16]}: BTC {desc(r.btc_target)}, ETH {desc(r.eth_target)}\n")
 
 
 if __name__ == "__main__":

@@ -2,6 +2,18 @@
 
 A signal bot. Every 4 hours, GitHub works out the position to hold in BTC and ETH and sends a Telegram message **only when it changes**. It never trades for you.
 
+## Mode in use: long-only on Kraken Pro (spot)
+
+- Each coin has 10 trend rules (price vs 20/30/60/90 days ago and a 20/10 breakout, on 4h and daily charts).
+- **HOLD** when at least 5 of 10 say up: keep half your pot in that coin. **CASH** otherwise.
+- The message tells you exactly what to do: "BUY BTC with half your pot" or "SELL all your ETH to cash". Use limit orders on Kraken Pro.
+- Backtest (hourly data, trading at the next 4h open, 0.4% fee per trade, £1,000 + £500/month from Jan 2022): £30,500 in, about £42,900 at 11 Dec 2026. Worst fall about £15,000. Buying and holding instead: about £26,300, worst fall about £40,000. Fees matter a lot: at 1% (eToro) it lost money.
+- About 6 trades a month.
+
+The long/short mode below needs a crypto futures account (not available to UK retail clients). Set `BOT_MODE: long_short` in `.github/workflows/trend-bot.yml` to use it.
+
+## Long/short mode
+
 ## The rules
 
 - **20 trend rules:** for each coin, on the 4h and daily charts:

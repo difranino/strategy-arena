@@ -37,6 +37,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          BOT_MODE: long_only   # or long_short (needs a crypto futures account)
         run: python trend_bot/run_bot.py trend_state
 
       - name: Save bot state

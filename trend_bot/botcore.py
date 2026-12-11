@@ -35,3 +35,28 @@ def targets(hourly):
     # today's bars use yesterday's scale: shift by one day already done above; ffill within the day
     T=E.mul(scale,axis=0)
     return (np.round(T/STEP)*STEP).fillna(0), scale, E
+
+
+# ---------------------------------------------------------------- long-only (spot, e.g. Kraken Pro)
+def long_only_votes(h1):
+    """Share (0..1) of the 10 trend rules that say 'up' for one coin, on a 4h grid.
+    Value at t = known after the candle that closed at t (decided at the close BEFORE t)."""
+    g = _res(h1, '4h').index; votes = []
+    for tf, per in (('4h', 6), ('1D', 1)):
+        df = _res(h1, tf); c = df.close
+        vs = [(c > c.shift(N * per)).astype(float).where(c.shift(N * per).notna()) for N in LOOKBACKS]
+        hi20, lo10 = df.high.rolling(20 * per).max().shift(1), df.low.rolling(10 * per).min().shift(1)
+        p = 0; pos = []
+        for cv, h, l in zip(c.values, hi20.values, lo10.values):
+            if p == 0 and cv > h: p = 1
+            elif p == 1 and cv < l: p = 0
+            pos.append(p)
+        vs.append(pd.Series(pos, index=c.index, dtype=float))
+        votes += [v.shift(1) for v in vs]
+    return pd.concat([v.reindex(g, method='ffill') for v in votes], axis=1).mean(axis=1)
+
+
+def long_only_targets(hourly, threshold=0.5):
+    """1 = hold this coin (its share of the pot), 0 = cash."""
+    return pd.DataFrame({k: (long_only_votes(v) >= threshold).astype(float) for k, v in hourly.items()}), \
+           pd.DataFrame({k: long_only_votes(v) for k, v in hourly.items()})
