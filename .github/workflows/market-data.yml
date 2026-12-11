@@ -1,0 +1,26 @@
+name: Market Data
+
+on:
+  workflow_dispatch:     # run by hand: Actions -> Market Data -> Run workflow
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q yfinance pandas
+      - run: python tools/fetch_market_data.py market_data
+      - name: Save to market-data branch
+        run: |
+          cd market_data
+          git init -q && git checkout -q -b market-data
+          git config user.name "market-data-bot"; git config user.email "market-data-bot@users.noreply.github.com"
+          git add -A && git commit -q -m "Hourly futures data"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:market-data
