@@ -37,7 +37,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          START_ROOM: "1000"      # your loss room in dollars (account balance minus the floor)
+          START_ROOM: "2000"      # your loss room in dollars: $50k Vest Instant = $2,000 (balance minus the $48,000 floor)
           RISK_PCT: "3"           # % of your room risked per trade
           START_DATE: "2026-12-14"
         run: python keltner_bot/run_keltner.py keltner_state
