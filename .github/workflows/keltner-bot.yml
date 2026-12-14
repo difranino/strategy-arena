@@ -1,0 +1,56 @@
+name: Keltner Bot
+
+on:
+  schedule:
+    - cron: "8 0,4,8,12,16,20 * * *"   # a few minutes after every 4h candle closes (UTC)
+  workflow_dispatch:                    # "Run workflow" button
+
+permissions:
+  contents: write
+
+concurrency:
+  group: keltner-bot
+  cancel-in-progress: false
+
+jobs:
+  signal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Load saved bot state
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          ref: keltner-bot-data
+          path: keltner_state
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install
+        run: pip install -q pandas numpy
+
+      - name: Check BTC and ETH
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          START_ROOM: "1000"      # your loss room in dollars (account balance minus the floor)
+          RISK_PCT: "3"           # % of your room risked per trade
+          START_DATE: "2026-12-14"
+        run: python keltner_bot/run_keltner.py keltner_state
+
+      - name: Save bot state
+        run: |
+          cd keltner_state
+          [ -d .git ] || git init -q
+          git checkout -q -B keltner-bot-data
+          git remote remove origin 2>/dev/null || true
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git config user.name "keltner-bot"
+          git config user.email "keltner-bot@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Keltner bot update" || true
+          git push -q -f origin HEAD:keltner-bot-data
