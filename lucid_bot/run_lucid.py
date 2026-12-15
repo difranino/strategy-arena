@@ -1,14 +1,14 @@
 """
-Lucid Bot: noise-area momentum on the Nasdaq, sized for ONE LucidFlex 50K account. Telegram alerts only, it never trades.
+Lucid Bot: one Nasdaq breakout trade a day for a funded LucidFlex account. Telegram alerts only, it never trades.
+Same rules as ninjatrader/LucidOneTradeBot.cs.
 
-Rules (exactly what was tested, 2016-2026):
-  * Every 30 minutes from 10:00 to 15:30 New York, look at QQQ.
+Rules:
+  * Every 30 minutes from 10:00 to 15:30 New York, look at QQQ until one trade is taken.
   * "Noise" for that time of day = average of |price / 9:30 open - 1| over the last 14 sessions.
-  * Upper line = max(today's open, yesterday's close) x (1 + noise); lower line = min(open, yesterday's close) x (1 - noise).
-  * Price above the upper line -> hold LONG 1 MNQ. Below the lower line -> hold SHORT 1 MNQ. In between -> flat.
-  * Everything closed at 16:00 New York. Emergency stop 750 points ($1,500 on 1 MNQ) from the entry.
+  * Above max(today's open, yesterday's close) x (1 + 1.25 x noise) -> BUY.  Below min(...) x (1 - 1.25 x noise) -> SELL.
+  * Stop 0.20 x and take-profit 0.60 x the average daily range (14 sessions). Otherwise close at 16:00 New York.
 
-Telegram replies it understands:  balance 50450   |   payout 2000
+Telegram replies it understands:  balance 50450   |   payout 1000
 Usage: python lucid_bot/run_lucid.py STATE_DIR [--until HH:MM] [--replay YYYY-MM-DD] [--dry-run]
 """
 import json, os, re, sys, time, urllib.parse, urllib.request
@@ -17,10 +17,13 @@ from zoneinfo import ZoneInfo
 import numpy as np, pandas as pd
 
 NY, UK = ZoneInfo("America/New_York"), ZoneInfo("Europe/London")
-LOOK = 14
+LOOK, WIDTH, STOP_X, TARGET_X = 14, 1.25, 0.20, 0.60
 SLOTS = [f"{h:02d}:{m:02d}" for h in range(10, 16) for m in (0, 30)]           # 10:00 ... 15:30
-START, ROOM, LOCK_AT, LOCKED, QUAL, PAY_AT, MAX_PAY = 50000, 2000, 52100, 50100, 150, 4000, 2000
-STOP_POINTS = 750
+# account sizes: loss room, $ a day must make to count, most you can withdraw, profit to wait for, contracts (MNQ)
+PLANS = {"50K": (50000, 2000, 150, 2000, 2000, 1), "100K": (100000, 3000, 200, 2500, 3750, 2), "150K": (150000, 4500, 250, 3000, 4500, 2)}
+PLAN = os.environ.get("LUCID_PLAN") or "50K"
+START, ROOM, QUAL, MAX_PAY, PAY_AT, QTY = PLANS[PLAN]
+LOCKED, LOCK_AT = START + 100, START + ROOM + 100
 # shortened sessions: no trading (full holidays simply have no prices)
 HALF_DAYS = {"2026-12-24", "2027-11-26"}
 
@@ -33,14 +36,14 @@ def day_table(bars30):
     for d, g in b.groupby(b.index.strftime("%Y-%m-%d")):
         if len(g) < 13 or g.index[0].strftime("%H:%M") != "09:30": continue    # half days / holes are ignored
         o = float(g.open.iloc[0]); ends = (g.index + pd.Timedelta(minutes=30)).strftime("%H:%M")
-        rows[d] = {"open": o, "close": float(g.close.iloc[-1]), **{e: abs(c / o - 1) for e, c in zip(ends, g.close)}}
+        rows[d] = {"open": o, "close": float(g.close.iloc[-1]), "range": float((g.high.max() - g.low.min()) / g.close.iloc[-1]), **{e: abs(c / o - 1) for e, c in zip(ends, g.close)}}
     return pd.DataFrame.from_dict(rows, orient="index").sort_index()
 
 
 def bands(table, day, today_open, slot):
     past = table[table.index < day].tail(LOOK)
     if len(past) < LOOK: raise RuntimeError(f"only {len(past)} past sessions available, need {LOOK}")
-    noise = float(past[slot].mean()); pc = float(past.close.iloc[-1])
+    noise = WIDTH * float(past[slot].mean()); pc = float(past.close.iloc[-1])
     return max(today_open, pc) * (1 + noise), min(today_open, pc) * (1 - noise)
 
 
@@ -49,12 +52,12 @@ def target(price, up, lo):
 
 
 # ---------------- prices ----------------
-def yahoo(interval, rng):
+def yahoo(interval, rng, symbol="QQQ"):
     last = None
     for attempt in range(6):
         host = ("query1", "query2")[attempt % 2]
         try:
-            u = f"https://{host}.finance.yahoo.com/v8/finance/chart/QQQ?interval={interval}&range={rng}&includePrePost=false"
+            u = f"https://{host}.finance.yahoo.com/v8/finance/chart/{symbol}?interval={interval}&range={rng}&includePrePost=false"
             req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})
             r = json.loads(urllib.request.urlopen(req, timeout=20).read())["chart"]["result"][0]
             q = r["indicators"]["quote"][0]
@@ -65,7 +68,7 @@ def yahoo(interval, rng):
             last = e; time.sleep(5)
     try:                                                          # second route to the same prices
         import yfinance as yf
-        df = yf.Ticker("QQQ").history(period=rng, interval=interval, prepost=False, auto_adjust=False)
+        df = yf.Ticker(symbol.replace("%3D", "=")).history(period=rng, interval=interval, prepost=False, auto_adjust=False)
         df.columns = [c.lower() for c in df.columns]
         if len(df): return df[["open", "high", "low", "close"]].tz_convert(NY).dropna()
     except Exception as e: last = e
@@ -127,10 +130,10 @@ def apply_reply(a, text, day):
     if not m: return None
     v = float(re.sub(r"[.,](?=\d{3}\b)", "", m.group(2)).replace(",", "."))
     if m.group(1) in ("payout", "saque"):
-        if not 500 <= v <= MAX_PAY: return f"LUCID: a 50K payout is between $500 and ${MAX_PAY:,}. I got ${v:,.0f}, so I changed nothing."
+        if not 500 <= v <= MAX_PAY: return f"LUCID: a {PLAN} payout is between $500 and ${MAX_PAY:,}. I got ${v:,.0f}, so I changed nothing."
         a["balance"] -= v; a["prev"] = a["balance"]; a["floor"] = LOCKED; a["qual"] = []; a["payouts"] += 1
         return f"LUCID: payout #{a['payouts']} of ${v:,.0f} noted (about ${v * .9:,.0f} to you).\n" + status(a)
-    if not 45000 <= v <= 80000: return f"LUCID: that balance (${v:,.0f}) doesn't look like a 50K account, so I changed nothing."
+    if not START * .9 <= v <= START * 1.6: return f"LUCID: that balance (${v:,.0f}) doesn't look like a {PLAN} account, so I changed nothing."
     if a["last_day"] != day: a["prev"] = a["balance"] if a["known"] else None
     a["last_day"] = day; a["balance"] = v
     won = a["prev"] is not None and v - a["prev"] >= QUAL
@@ -142,12 +145,12 @@ def apply_reply(a, text, day):
 
 def status(a):
     if not a["known"]:
-        return "Account: I don't know your balance yet. Reply: balance 50000 (your real number)."
+        return f"Account: I don't know your balance yet. Reply: balance {START} (your real number)."
     profit, room = a["balance"] - START, a["balance"] - a["floor"]
     s = (f"Balance ${a['balance']:,.0f} | profit ${profit:,.0f}\nAccount fails at ${a['floor']:,.0f} | room ${room:,.0f}\n"
-         f"Days of $150+: {min(len(a['qual']), 5)}/5 | payouts: {a['payouts']}/5")
+         f"Days of ${QUAL}+: {min(len(a['qual']), 5)}/5 | payouts: {a['payouts']}/5")
     if room <= 0: s += "\n⛔ By my numbers this account is past its loss limit. Check Lucid before trading."
-    elif room < 400: s += "\n⚠️ Very little room left: one normal bad day can end this account."
+    elif room < 250 * QTY: s += "\n⚠️ Very little room left: one or two losing days can end this account."
     if len(a["qual"]) >= 5 and profit >= PAY_AT: s += f"\n💰 PAYOUT READY: request ${min(MAX_PAY, profit / 2):,.0f} in Lucid, then reply: payout {min(MAX_PAY, profit / 2):.0f}"
     elif len(a["qual"]) >= 5 and profit >= 1000: s += f"\nYou could withdraw, but the plan waits for ${PAY_AT:,} profit (it paid more in testing)."
     return s
@@ -158,23 +161,26 @@ def uk(day, slot):
     return pd.Timestamp(f"{day} {slot}", tz=NY).tz_convert(UK).strftime("%H:%M")
 
 
-def order_text(old, new):
-    stop = f"Then set a stop {STOP_POINTS} points {'below' if new > 0 else 'above'} your entry."
-    if new == 0: return ("⚪ CLOSE your trade now: " + ("SELL" if old > 0 else "BUY") + " 1 MNQ at market.\nCancel the old stop. You should be flat.")
-    side = "🟢 BUY" if new > 0 else "🔴 SELL"
-    if old == 0: return f"{side} 1 MNQ at market (open a {'LONG' if new > 0 else 'SHORT'}).\n{stop}"
-    return f"{side} 2 MNQ at market (closes the old trade and opens a {'LONG' if new > 0 else 'SHORT'} of 1).\nCancel the old stop. {stop}"
+def points(table, day, qqq):
+    """stop and target distance in MNQ points (daily range in % x the Nasdaq futures price)"""
+    rng = float(table[table.index < day].tail(LOOK)["range"].mean())
+    try: nq = float(yahoo("5m", "5d", "NQ%3DF").close.iloc[-1])
+    except Exception: nq = qqq * 41.5                            # rough QQQ -> futures ratio, only if futures prices are missing
+    return round(STOP_X * rng * nq), round(TARGET_X * rng * nq)
 
 
 def check(st, day, slot, table, bars1):
     got = price_at(bars1, day, slot)
     if got is None: return False
-    op, px = got; up, lo = bands(table, day, op, slot); new = target(px, up, lo); old = st["pos"]
-    print(f"{day} {slot} NY  QQQ {px:.2f}  lines {lo:.2f} / {up:.2f}  -> {new:+d} (was {old:+d})", flush=True)
-    if new != old:
-        why = "price is outside its normal range" if new else "price is back inside its normal range"
-        send(f"LUCID 50K · {uk(day, slot)} UK\n{order_text(old, new)}\nWhy: {why} (QQQ {px:.2f}, range {lo:.2f}-{up:.2f}).\nIf you see this more than 15 min late, " + ("skip the entry." if new and not old else "still do it."))
-        st["pos"] = new; st["log"].append([day, slot, new, px])
+    if st["pos"]: return True                                    # today's trade is already taken
+    op, px = got; up, lo = bands(table, day, op, slot); side = target(px, up, lo)
+    print(f"{day} {slot} NY  QQQ {px:.2f}  lines {lo:.2f} / {up:.2f}  -> {side:+d}", flush=True)
+    if side:
+        sl, tp = points(table, day, px); d = ("below", "above") if side > 0 else ("above", "below")
+        send(f"LUCID {PLAN} · {uk(day, slot)} UK\n{'🟢 BUY' if side > 0 else '🔴 SELL'} {QTY} MNQ at market\n"
+             f"Stop: {sl} points {d[0]} your entry (about -${sl * 2 * QTY:,})\nTake-profit: {tp} points {d[1]} your entry (about +${tp * 2 * QTY:,})\n"
+             f"Put both orders in with the trade. It's the only trade today.\nMore than 15 min late? Skip it.")
+        st["pos"] = side; st["log"].append([day, slot, side, px])
     return True
 
 
@@ -191,18 +197,18 @@ def save(st, path):
 
 def start_day(st, day, quiet=False):
     if st["day"] == day: return
-    if st["pos"] and not quiet: send("LUCID 50K · ⚠️ I was cut off last session before the close message. Make sure you have NO open trade before today starts.")
+    if st["pos"] and not quiet: send(f"LUCID {PLAN} · ⚠️ I was cut off last session before the close message. Make sure you have NO open trade before today starts.")
     st.update(day=day, pos=0, done=[])
-    if not quiet: send(f"LUCID 50K · ready for today\nChecks every 30 min, {uk(day, '10:00')} to {uk(day, '15:30')} UK. I only message when you need to act.\n" + status(st["acct"]))
+    if not quiet: send(f"LUCID {PLAN} · ready for today\nAt most one trade today, between {uk(day, '10:00')} and {uk(day, '15:30')} UK.\n" + status(st["acct"]))
 
 
 def finish_day(st, day):
     if "close" in st["done"]: return
     st["done"].append("close")
     if st["pos"]:
-        send(f"LUCID 50K · {uk(day, '16:00')} UK\n{order_text(st['pos'], 0)}\nWhy: end of the trading day. Lucid needs you flat by {uk(day, '16:45')} UK.")
+        send(f"LUCID {PLAN} · {uk(day, '16:00')} UK\n⚪ If today's trade is still open, CLOSE it now and cancel its stop and take-profit.")
         st["pos"] = 0; st["log"].append([day, "16:00", 0, None])
-    send("LUCID 50K · day finished. Reply with your closing balance, for example: balance 50450")
+    send(f"LUCID {PLAN} · day finished. Reply with your closing balance, for example: balance {START + 450}")
 
 
 # ---------------- run ----------------
@@ -237,7 +243,7 @@ def main():
             if b1 is None:
                 if late > 8:
                     st["done"] += due
-                    if st["pos"]: send(f"LUCID 50K · I couldn't get a price for the {uk(day, slot)} UK check. Keep your trade and its stop; next check in 30 min.")
+                    if not st["pos"]: send(f"LUCID {PLAN} · I couldn't get a price for the {uk(day, slot)} UK check. Next check in 30 min.")
             elif b1.empty or b1.index[-1].strftime("%Y-%m-%d") != day:
                 if hm >= "10:20": print("Market closed today."); break
             else:
@@ -245,7 +251,7 @@ def main():
                 if check(st, day, slot, table, b1): st["done"] += due
                 elif late > 8:
                     st["done"] += due
-                    if st["pos"]: send(f"LUCID 50K · I couldn't get a price for the {uk(day, slot)} UK check. Keep your trade and its stop; next check in 30 min.")
+                    if not st["pos"]: send(f"LUCID {PLAN} · I couldn't get a price for the {uk(day, slot)} UK check. Next check in 30 min.")
             save(st, path)
         read_replies(st); time.sleep(20)
     save(st, path)

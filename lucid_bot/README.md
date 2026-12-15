@@ -1,14 +1,21 @@
-# Lucid Bot: alerts for ONE LucidFlex 50K account
+# Lucid system: one Nasdaq breakout trade a day (funded LucidFlex)
 
-Phone alerts on Telegram. It never places trades: you tap them in. The automatic version is `ninjatrader/LucidFlexNoiseBot.cs`.
+- **Automatic:** `ninjatrader/LucidOneTradeBot.cs` (Windows PC or Windows VPS).
+- **Phone alerts:** this folder, on Telegram. It never places trades. Change `LUCID_PLAN` in `.github/workflows/lucid-bot.yml` to 50K, 100K or 150K.
 
-## The system
-- **Strategy:** noise-area momentum on the Nasdaq. Every 30 minutes from 10:00 to 15:30 New York (normally 15:00 to 20:30 UK), price above its normal range = long, below = short, inside = flat.
-- **Size:** 1 MNQ. Always.
-- **Emergency stop:** 750 points from entry ($1,500 on 1 MNQ).
-- **End of day:** flat at 16:00 New York (normally 21:00 UK).
-- **Withdraw:** when profit is $4,000 or more and you have 5 days of $150+. Request $2,000.
-- **No** profit ladder and no tight daily stop: both reduced the results in testing.
+## Rules
+- Every 30 minutes from 10:00 to 15:30 New York, until one trade is taken.
+- Buy above max(open, yesterday's close) x (1 + 1.25 x noise), sell below min(open, yesterday's close) x (1 - 1.25 x noise). Noise = usual move from the open at that time of day, last 14 sessions.
+- Stop 0.20 x and take-profit 0.60 x the average daily range. Close at 16:00 New York.
+
+| Funded account | MNQ | Withdraw when profit reaches |
+|---|---|---|
+| Flex 50K | 1 | $2,000 |
+| Flex 100K | 2 | $3,750 |
+| Flex 150K, steadier | 2 | $4,500 |
+| Flex 150K, more profit | 3 | $6,000 |
+
+Each withdrawal is half the profit, up to Lucid's cap, after 5 qualifying days.
 
 ## Connect Telegram (once, from the phone)
 1. In Telegram open **@BotFather**, send `/newbot`, follow the steps, copy the **token**. Never post the token anywhere else.
@@ -17,10 +24,10 @@ Phone alerts on Telegram. It never places trades: you tap them in. The automatic
 4. GitHub (browser) -> this repo -> **Settings -> Secrets and variables -> Actions -> New repository secret**. Add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
 
 ## Messages you can send the bot
-- `balance 50450` after each session: it tracks your loss limit, your $150+ days and tells you when to withdraw.
-- `payout 2000` after Lucid approves a withdrawal.
+- `balance 50450` after each session: it tracks your loss limit, your qualifying days and tells you when to withdraw.
+- `payout 1000` after Lucid approves a withdrawal.
 
 It reads them only while it is running (US market hours).
 
 ## How it was tested
-Minute data, Jan 2016 to Nov 2026, index scaled to 26,000, 1.5 points cost per round trip, LucidFlex 50K rules (end-of-day trailing $2,000, lock at $50,100, 5 days of $150, 50% of profit up to $2,000, 90/10). An account was started on every possible date. Strategy settings are the published defaults. It was the strongest of 39 ideas tried, and all periods had been seen when the strategy and the account rules were picked, so expect real results to be somewhat worse. Figures exclude evaluation fees. Acting a few minutes late on alerts lowered the 2024-2026 result to roughly half in some tests. Past results do not guarantee future results.
+68,736 combinations of entry, filter, stop, take-profit and exit on minute data from Jan 2016 to Nov 2026 (index scaled to 26,000, 1.5 points cost per trade, extra half point on stops), then 57,600 account setups on LucidFlex and LucidPro, started already funded on every possible date. Parameters were ranked on 2016-2021 and looked at again on 2022-2026. Picking last year's best from all combinations did poorly the next year, so expect real results below these tests. Entering 3 to 10 minutes late cut the 2024-2026 results by more than half in most tests. Past results do not guarantee future results.

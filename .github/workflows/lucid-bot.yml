@@ -37,6 +37,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           REPLAY: ${{ inputs.replay }}
+          LUCID_PLAN: "50K"          # 50K, 100K or 150K
         run: |
           if [ -n "$REPLAY" ]; then python lucid_bot/run_lucid.py /tmp/replay --replay "$REPLAY"
           else python lucid_bot/run_lucid.py lucid_state --until 12:45; fi
@@ -75,6 +76,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           REPLAY: ${{ inputs.replay }}
+          LUCID_PLAN: "50K"          # 50K, 100K or 150K
         run: |
           if [ -n "$REPLAY" ]; then python lucid_bot/run_lucid.py /tmp/replay --replay "$REPLAY"
           else python lucid_bot/run_lucid.py lucid_state --until 16:05; fi

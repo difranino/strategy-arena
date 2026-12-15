@@ -1,13 +1,14 @@
-# LucidFlexNoiseBot (NinjaTrader 8): use this one for LucidFlex
+# LucidOneTradeBot (NinjaTrader 8): use this one for LucidFlex
 
-Noise-area momentum, 1 MNQ, flat at 4:00 PM New York. Same rules as `lucid_bot/` (read that README for the whole system).
+One Nasdaq breakout trade a day with its own stop and take-profit, flat at 4:00 PM New York. Rules and account table: `lucid_bot/README.md`.
 
-1. NinjaTrader 8 -> **New -> NinjaScript Editor** -> right-click **Strategies** -> **New Strategy** -> name it `LucidFlexNoiseBot` -> Finish.
-2. Paste the contents of `LucidFlexNoiseBot.cs` over everything, press **F5**.
+1. NinjaTrader 8 -> **New -> NinjaScript Editor** -> right-click **Strategies** -> **New Strategy** -> name it `LucidOneTradeBot` -> Finish.
+2. Paste the contents of `LucidOneTradeBot.cs` over everything, press **F5**.
 3. Open an **MNQ 30-minute** chart, trading hours **CME US Index Futures ETH**, 60 days loaded.
-4. Add the strategy to the chart, choose **Sim101** first, tick **Enabled**.
+4. Add the strategy to the chart, choose **Sim101** first, set **Contracts**, tick **Enabled**.
+5. After a trade, check that the stop and the take-profit both show on the chart.
 
-Update the holiday list at the top of the code each year. One bot per account.
+Change the MNQ contract month every quarter and update the holiday list in the code every year. One bot per account.
 
 > **Warning about the two older bots below (Dec 2026):** tested on 2016 to May 2024, years they were not tuned on, their 8 strategies lost money. Don't use them on a paid account.
 
