@@ -1,0 +1,93 @@
+name: Lucid Bot
+
+on:
+  schedule:                 # UTC. GitHub often starts late or skips a start, so there are many; extra ones wait or exit.
+    - cron: "11,31,51 13-19 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      replay:
+        description: "Test a past day (YYYY-MM-DD). Sends nothing."
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lucid-bot
+  cancel-in-progress: false
+
+jobs:
+  morning:                  # GitHub stops any job after 6 hours, so the trading day is split in two
+    runs-on: ubuntu-latest
+    timeout-minutes: 270
+    steps:
+      - uses: actions/checkout@v4
+      - name: Load saved bot state
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          ref: lucid-bot-data
+          path: lucid_state
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q pandas numpy tzdata yfinance
+      - name: Run
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          REPLAY: ${{ inputs.replay }}
+        run: |
+          if [ -n "$REPLAY" ]; then python lucid_bot/run_lucid.py /tmp/replay --replay "$REPLAY"
+          else python lucid_bot/run_lucid.py lucid_state --until 12:45; fi
+      - name: Save bot state
+        if: ${{ always() && !inputs.replay }}
+        run: |
+          mkdir -p lucid_state && cd lucid_state
+          [ -d .git ] || git init -q
+          git checkout -q -B lucid-bot-data
+          git remote remove origin 2>/dev/null || true
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git config user.name "lucid-bot"
+          git config user.email "lucid-bot@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Lucid bot update" || true
+          if git rev-parse -q --verify HEAD >/dev/null; then git push -q -f origin HEAD:lucid-bot-data; fi
+  afternoon:
+    needs: morning
+    if: ${{ always() && !inputs.replay }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 270
+    steps:
+      - uses: actions/checkout@v4
+      - name: Load saved bot state
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          ref: lucid-bot-data
+          path: lucid_state
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q pandas numpy tzdata yfinance
+      - name: Run
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          REPLAY: ${{ inputs.replay }}
+        run: |
+          if [ -n "$REPLAY" ]; then python lucid_bot/run_lucid.py /tmp/replay --replay "$REPLAY"
+          else python lucid_bot/run_lucid.py lucid_state --until 16:05; fi
+      - name: Save bot state
+        if: ${{ always() && !inputs.replay }}
+        run: |
+          mkdir -p lucid_state && cd lucid_state
+          [ -d .git ] || git init -q
+          git checkout -q -B lucid-bot-data
+          git remote remove origin 2>/dev/null || true
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git config user.name "lucid-bot"
+          git config user.email "lucid-bot@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Lucid bot update" || true
+          if git rev-parse -q --verify HEAD >/dev/null; then git push -q -f origin HEAD:lucid-bot-data; fi

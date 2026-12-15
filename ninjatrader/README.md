@@ -1,3 +1,16 @@
+# LucidFlexNoiseBot (NinjaTrader 8): use this one for LucidFlex
+
+Noise-area momentum, 1 MNQ, flat at 4:00 PM New York. Same rules as `lucid_bot/` (read that README for the whole system).
+
+1. NinjaTrader 8 -> **New -> NinjaScript Editor** -> right-click **Strategies** -> **New Strategy** -> name it `LucidFlexNoiseBot` -> Finish.
+2. Paste the contents of `LucidFlexNoiseBot.cs` over everything, press **F5**.
+3. Open an **MNQ 30-minute** chart, trading hours **CME US Index Futures ETH**, 60 days loaded.
+4. Add the strategy to the chart, choose **Sim101** first, tick **Enabled**.
+
+Update the holiday list at the top of the code each year. One bot per account.
+
+> **Warning about the two older bots below (Dec 2026):** tested on 2016 to May 2024, years they were not tuned on, their 8 strategies lost money. Don't use them on a paid account.
+
 # Setup2Bot8 (NinjaTrader 8)
 
 8 hourly NQ strategies with Setup 2 rules: 1 MNQ each, 1.5×ATR trailing runners (no fixed take-profit), no new trades after +$100 or −$500 closed P&L or 4 losses in a row, no trading on CPI / jobs / Fed / holiday days, flat at 4:00 PM New York.
