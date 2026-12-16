@@ -1,4 +1,16 @@
-# LucidOneTradeBot (NinjaTrader 8): use this one for LucidFlex
+# LucidPortfolioBot (NinjaTrader 8): for LucidFlex 150K
+
+One file, three charts. It looks at the chart's market and picks its strategy. Sizes and withdrawal plan: `lucid_bot/README.md`.
+
+1. NinjaTrader 8 -> **New -> NinjaScript Editor** -> right-click **Strategies** -> **New Strategy** -> name it `LucidPortfolioBot` -> Finish.
+2. Paste the contents of `LucidPortfolioBot.cs` over everything, press **F5**.
+3. Open three **30-minute** charts: **MNQ**, **MES** and **M2K**. Trading hours **CME US Index Futures ETH**, 60 days loaded.
+4. Add the strategy to each chart. Account **Sim101** first. Tick **Evaluation account** for an evaluation, untick it when funded. Tick **Enabled**.
+5. Leave it running day and night from Sunday evening to Friday evening. After each trade, check that a stop order shows on the chart (MNQ also has a take-profit).
+
+Every quarter, move all three charts to the new contract month. Every year, update the holiday list in the code. Never use it on a 50K, and don't run LucidOneTradeBot on the same account.
+
+# LucidOneTradeBot (NinjaTrader 8): for LucidFlex 50K
 
 One Nasdaq breakout trade a day with its own stop and take-profit, flat at 4:00 PM New York. Rules and account table: `lucid_bot/README.md`.
 

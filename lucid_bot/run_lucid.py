@@ -8,7 +8,12 @@ Rules:
   * Above max(today's open, yesterday's close) x (1 + 1.25 x noise) -> BUY.  Below min(...) x (1 - 1.25 x noise) -> SELL.
   * Stop 0.20 x and take-profit 0.60 x the average daily range (14 sessions). Otherwise close at 16:00 New York.
 
-Telegram replies it understands:  balance 50450   |   payout 1000
+It also keeps the books for two kinds of account: your 50K, and the 150Ks traded by ninjatrader/LucidPortfolioBot.cs.
+Telegram replies it understands:
+  balance 50450      funded account, after the session (it knows 50K from 150K by the number)
+  eval 152300        evaluation account, after the session
+  funded 150k        the evaluation passed: start counting the funded account from zero
+  payout 150k 3000   a withdrawal was approved
 Usage: python lucid_bot/run_lucid.py STATE_DIR [--until HH:MM] [--replay YYYY-MM-DD] [--dry-run]
 """
 import json, os, re, sys, time, urllib.parse, urllib.request
@@ -21,10 +26,10 @@ LOOK, WIDTH, STOP_X, TARGET_X = 14, 1.25, 0.20, 0.60
 SLOTS = [f"{h:02d}:{m:02d}" for h in range(10, 16) for m in (0, 30)]           # 10:00 ... 15:30
 # account sizes: loss room, $ a day must make to count, most you can withdraw, profit to wait for, most contracts (MNQ),
 # most $ to risk per trade, profit that must stay in the account after a withdrawal
-PLANS = {"50K": (50000, 2000, 150, 2000, 2500, 1, 150, 2000), "100K": (100000, 3000, 200, 2500, 3500, 1, 200, 3000), "150K": (150000, 4500, 250, 3000, 5000, 2, 300, 4500)}
+PLANS = {"50K": (50000, 2000, 150, 2000, 2500, 1, 150, 2000), "100K": (100000, 3000, 200, 2500, 3500, 1, 200, 3000), "150K": (150000, 4500, 250, 3000, 7500, 2, 300, 4500)}
+TARGET = {"50K": 3000, "100K": 6000, "150K": 9000}                            # evaluation profit target
 PLAN = os.environ.get("LUCID_PLAN") or "50K"
 START, ROOM, QUAL, MAX_PAY, PAY_AT, QTY, RISK, KEEP = PLANS[PLAN]
-LOCKED, LOCK_AT = START + 100, START + ROOM + 100
 # shortened sessions: no trading (full holidays simply have no prices)
 HALF_DAYS = {"2026-12-24", "2027-11-26"}
 
@@ -117,46 +122,78 @@ def read_replies(st):
         when = datetime.fromtimestamp(m["date"], NY)
         # a message before the 9:30 open reports the previous session
         day = (when if when.strftime("%H:%M") >= "09:30" else when - timedelta(days=1)).strftime("%Y-%m-%d")
-        note = apply_reply(st["acct"], (m.get("text") or ""), day)
+        note = apply_reply(st["accts"], (m.get("text") or ""), day)
         if note: send(note)
 
 
-# ---------------- LucidFlex 50K account ----------------
-def new_account():
-    return {"balance": START, "floor": START - ROOM, "qual": [], "payouts": 0, "known": False, "last_day": None, "prev": START}
+# ---------------- LucidFlex accounts ----------------
+def new_account(plan, stage="funded"):
+    start, room = PLANS[plan][0], PLANS[plan][1]
+    return {"stage": stage, "balance": start, "floor": start - room, "qual": [], "payouts": 0, "known": False, "last_day": None, "prev": start, "best": 0}
 
 
-def apply_reply(a, text, day):
-    m = re.search(r"\b(balance|saldo|payout|saque)\b\D{0,5}([\d.,]+)", text.lower())
-    if not m: return None
-    v = float(re.sub(r"[.,](?=\d{3}\b)", "", m.group(2)).replace(",", "."))
-    if m.group(1) in ("payout", "saque"):
-        if not 500 <= v <= MAX_PAY: return f"LUCID: a {PLAN} payout is between $500 and ${MAX_PAY:,}. I got ${v:,.0f}, so I changed nothing."
-        a["balance"] -= v; a["prev"] = a["balance"]; a["floor"] = LOCKED; a["qual"] = []; a["payouts"] += 1
-        return f"LUCID: payout #{a['payouts']} of ${v:,.0f} noted (about ${v * .9:,.0f} to you).\n" + status(a)
-    if not START * .9 <= v <= START * 1.6: return f"LUCID: that balance (${v:,.0f}) doesn't look like a {PLAN} account, so I changed nothing."
+def which_plan(v):
+    return next((p for p in PLANS if PLANS[p][0] * .93 <= v <= PLANS[p][0] * 1.25), None)
+
+
+def apply_reply(accts, text, day):
+    t = text.lower(); named = re.search(r"\b(50|100|150) ?k\b", t); plan = named.group(1) + "K" if named else None
+    if named: t = t.replace(named.group(0), " ")
+    word = re.search(r"\b(balance|saldo|eval|payout|saque|funded)\b", t)
+    if not word: return None
+    word = word.group(1)
+    if word == "funded":
+        if not plan: return "LUCID: which account? Reply for example: funded 150k"
+        accts[plan] = new_account(plan); accts[plan]["known"] = True
+        return f"LUCID: congratulations! {plan} funded account started from zero.\n" + (f"On all three charts, untick \"Evaluation account\".\n" if plan == "150K" else "") + status(accts[plan], plan)
+    num = re.search(r"\d[\d.,]*", t[t.index(word):])
+    if not num: return None
+    v = float(re.sub(r"[.,](?=\d{3}\b)", "", num.group(0).rstrip(".,")).replace(",", "."))
+    if word in ("payout", "saque"):
+        known = [p for p in accts if accts[p]["known"] and accts[p]["stage"] == "funded"]
+        plan = plan or (known[0] if len(known) == 1 else None)
+        if not plan: return "LUCID: which account paid? Reply for example: payout 150k 3000"
+        start, room, _, top = PLANS[plan][:4]; a = accts.setdefault(plan, new_account(plan))
+        if not 500 <= v <= top: return f"LUCID: a {plan} payout is between $500 and ${top:,}. I got ${v:,.0f}, so I changed nothing."
+        a["balance"] -= v; a["prev"] = a["balance"]; a["floor"] = start + 100; a["qual"] = []; a["payouts"] += 1
+        return f"LUCID: {plan} payout #{a['payouts']} of ${v:,.0f} noted (about ${v * .9:,.0f} to you).\n" + status(a, plan)
+    got = which_plan(v)
+    if not got or (plan and plan != got): return f"LUCID: ${v:,.0f} doesn't look like a {plan or '50K, 100K or 150K'} account balance, so I changed nothing."
+    start, room, qual = PLANS[got][:3]; stage = "eval" if word == "eval" else "funded"
+    if got not in accts or accts[got]["stage"] != stage: accts[got] = new_account(got, stage)
+    a = accts[got]
     if a["last_day"] != day: a["prev"] = a["balance"] if a["known"] else None
-    a["last_day"] = day; a["balance"] = v
-    won = a["prev"] is not None and v - a["prev"] >= QUAL
-    a["qual"] = [d for d in a["qual"] if d != day] + ([day] if won else [])
-    a["known"] = True
-    a["floor"] = max(a["floor"], LOCKED if v > LOCK_AT else v - ROOM)
-    return "LUCID: balance saved.\n" + status(a)
+    a["last_day"] = day; a["balance"] = v; gain = v - a["prev"] if a["prev"] is not None else 0
+    a["qual"] = [d for d in a["qual"] if d != day] + ([day] if gain >= qual else [])
+    a["best"] = max(a.get("best", 0), gain); a["known"] = True
+    a["floor"] = max(a["floor"], start + 100 if v > start + room + 100 else v - room)
+    return f"LUCID: {got} {'evaluation' if stage == 'eval' else 'balance'} saved.\n" + status(a, got)
 
 
-def status(a):
-    if not a["known"]:
-        return f"Account: I don't know your balance yet. Reply: balance {START} (your real number)."
-    profit, room = a["balance"] - START, a["balance"] - a["floor"]
-    s = (f"Balance ${a['balance']:,.0f} | profit ${profit:,.0f}\nAccount fails at ${a['floor']:,.0f} | room ${room:,.0f}\n"
-         f"Days of ${QUAL}+: {min(len(a['qual']), 5)}/5 | payouts: {a['payouts']}/5")
-    if room <= 0: s += "\n⛔ By my numbers this account is past its loss limit. Check Lucid before trading."
-    elif room < 250 * QTY: s += "\n⚠️ Very little room left: one or two losing days can end this account."
-    pay = int(min(MAX_PAY, profit / 2, profit - KEEP))
-    if len(a["qual"]) >= 5 and profit >= PAY_AT and pay >= 500:
-        s += f"\n💰 PAYOUT READY: request ${pay:,} in Lucid, then reply: payout {pay}\nThis leaves ${KEEP:,}+ profit inside as protection."
-    elif len(a["qual"]) >= 5 and profit >= 1000: s += f"\nDon't withdraw yet: wait for ${PAY_AT:,} profit, so ${KEEP:,} can stay inside as protection."
+def status(a, plan):
+    start, room0, qual, top, ask, qty, _, keep = PLANS[plan]
+    if not a["known"]: return f"{plan}: I don't know your balance yet. Reply: balance {start} (your real number)."
+    profit, room = a["balance"] - start, a["balance"] - a["floor"]
+    s = f"{plan} {'evaluation' if a['stage'] == 'eval' else 'funded'}: ${a['balance']:,.0f} | profit ${profit:,.0f}\nFails at ${a['floor']:,.0f} | room ${room:,.0f}"
+    if room <= 0: return s + "\n⛔ By my numbers this account is past its loss limit. Check Lucid before trading."
+    if room < (1000 if plan == "150K" else 250): s += "\n⚠️ Very little room left: one bad day can end this account."
+    if a["stage"] == "eval":
+        goal = TARGET[plan]; s += f"\nTarget ${goal:,}: ${max(0, goal - profit):,.0f} to go"
+        if profit >= goal:
+            s += (f"\n🎉 Target reached. Check Lucid's dashboard, then reply: funded {plan.lower()}" if a.get("best", 0) <= .4 * profit
+                  else f"\nTarget reached, but your best day (${a['best']:,.0f}) is over 40% of the profit. Keep going until it isn't.")
+        return s
+    s += f"\nDays of ${qual}+: {min(len(a['qual']), 5)}/5 | payouts: {a['payouts']}/5"
+    pay = int(min(top, profit / 2, profit - keep))
+    if len(a["qual"]) >= 5 and profit >= ask and pay >= 500:
+        s += f"\n💰 PAYOUT READY: request ${pay:,} in Lucid, then reply: payout {plan.lower()} {pay}\nThis leaves ${profit - pay:,.0f} profit inside as protection."
+    elif len(a["qual"]) >= 5 and profit >= 1000: s += f"\nDon't withdraw yet: wait for ${ask:,} profit, so ${keep:,} can stay inside as protection."
+    if plan == "150K": s += "\n(If you run several 150Ks, they copy the same trades: do the same on each.)"
     return s
+
+
+def books(st):
+    return "\n\n".join(status(st["accts"][p], p) for p in PLANS if p in st["accts"] and (st["accts"][p]["known"] or p == PLAN))
 
 
 # ---------------- messages ----------------
@@ -189,7 +226,7 @@ def check(st, day, slot, table, bars1):
 
 # ---------------- state ----------------
 def load_state(path):
-    st = {"day": None, "pos": 0, "done": [], "log": [], "acct": new_account()}
+    st = {"day": None, "pos": 0, "done": [], "log": [], "accts": {PLAN: new_account(PLAN)}}
     if os.path.exists(path): st.update(json.load(open(path)))
     return st
 
@@ -202,7 +239,7 @@ def start_day(st, day, quiet=False):
     if st["day"] == day: return
     if st["pos"] and not quiet: send(f"LUCID {PLAN} · ⚠️ I was cut off last session before the close message. Make sure you have NO open trade before today starts.")
     st.update(day=day, pos=0, done=[])
-    if not quiet: send(f"LUCID {PLAN} · ready for today\nAt most one trade today, between {uk(day, '10:00')} and {uk(day, '15:30')} UK.\n" + status(st["acct"]))
+    if not quiet: send(f"LUCID {PLAN} · ready for today\nAt most one trade today, between {uk(day, '10:00')} and {uk(day, '15:30')} UK.\n\n" + books(st))
 
 
 def finish_day(st, day):
@@ -211,7 +248,7 @@ def finish_day(st, day):
     if st["pos"]:
         send(f"LUCID {PLAN} · {uk(day, '16:00')} UK\n⚪ If today's trade is still open, CLOSE it now and cancel its stop and take-profit.")
         st["pos"] = 0; st["log"].append([day, "16:00", 0, None])
-    send(f"LUCID {PLAN} · day finished. Reply with your closing balance, for example: balance {START + 450}")
+    send(f"LUCID {PLAN} · day finished. Reply with your closing balances, one per message.\nFor example: balance {START + 450}\n150K evaluation: eval 152300")
 
 
 # ---------------- run ----------------

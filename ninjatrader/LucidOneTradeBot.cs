@@ -99,7 +99,7 @@ namespace NinjaTrader.NinjaScript.Strategies
             if (BarsPeriod.BarsPeriodType != BarsPeriodType.Minute || BarsPeriod.Value != 30)
             { if (CurrentBar == 0) Print("LucidOneTradeBot: use a 30-minute chart."); return; }
 
-            DateTime end = TimeZoneInfo.ConvertTime(Time[0], TimeZoneInfo.Local, ny);   // bar END time in New York
+            DateTime end = TimeZoneInfo.ConvertTime(Time[0], NinjaTrader.Core.Globals.GeneralOptions.TimeZoneInfo, ny);   // bar END time in New York
             int mins = end.Hour * 60 + end.Minute;
             if (mins <= openMin || mins > 960 || mins % 30 != 0)                        // outside the trading day
             {
