@@ -19,10 +19,11 @@ import numpy as np, pandas as pd
 NY, UK = ZoneInfo("America/New_York"), ZoneInfo("Europe/London")
 LOOK, WIDTH, STOP_X, TARGET_X = 14, 1.25, 0.20, 0.60
 SLOTS = [f"{h:02d}:{m:02d}" for h in range(10, 16) for m in (0, 30)]           # 10:00 ... 15:30
-# account sizes: loss room, $ a day must make to count, most you can withdraw, profit to wait for, contracts (MNQ)
-PLANS = {"50K": (50000, 2000, 150, 2000, 2000, 1), "100K": (100000, 3000, 200, 2500, 3750, 2), "150K": (150000, 4500, 250, 3000, 4500, 2)}
+# account sizes: loss room, $ a day must make to count, most you can withdraw, profit to wait for, most contracts (MNQ),
+# most $ to risk per trade, profit that must stay in the account after a withdrawal
+PLANS = {"50K": (50000, 2000, 150, 2000, 2500, 1, 150, 2000), "100K": (100000, 3000, 200, 2500, 3500, 1, 200, 3000), "150K": (150000, 4500, 250, 3000, 5000, 2, 300, 4500)}
 PLAN = os.environ.get("LUCID_PLAN") or "50K"
-START, ROOM, QUAL, MAX_PAY, PAY_AT, QTY = PLANS[PLAN]
+START, ROOM, QUAL, MAX_PAY, PAY_AT, QTY, RISK, KEEP = PLANS[PLAN]
 LOCKED, LOCK_AT = START + 100, START + ROOM + 100
 # shortened sessions: no trading (full holidays simply have no prices)
 HALF_DAYS = {"2026-12-24", "2027-11-26"}
@@ -151,8 +152,10 @@ def status(a):
          f"Days of ${QUAL}+: {min(len(a['qual']), 5)}/5 | payouts: {a['payouts']}/5")
     if room <= 0: s += "\n⛔ By my numbers this account is past its loss limit. Check Lucid before trading."
     elif room < 250 * QTY: s += "\n⚠️ Very little room left: one or two losing days can end this account."
-    if len(a["qual"]) >= 5 and profit >= PAY_AT: s += f"\n💰 PAYOUT READY: request ${min(MAX_PAY, profit / 2):,.0f} in Lucid, then reply: payout {min(MAX_PAY, profit / 2):.0f}"
-    elif len(a["qual"]) >= 5 and profit >= 1000: s += f"\nYou could withdraw, but the plan waits for ${PAY_AT:,} profit (it paid more in testing)."
+    pay = int(min(MAX_PAY, profit / 2, profit - KEEP))
+    if len(a["qual"]) >= 5 and profit >= PAY_AT and pay >= 500:
+        s += f"\n💰 PAYOUT READY: request ${pay:,} in Lucid, then reply: payout {pay}\nThis leaves ${KEEP:,}+ profit inside as protection."
+    elif len(a["qual"]) >= 5 and profit >= 1000: s += f"\nDon't withdraw yet: wait for ${PAY_AT:,} profit, so ${KEEP:,} can stay inside as protection."
     return s
 
 
@@ -176,9 +179,9 @@ def check(st, day, slot, table, bars1):
     op, px = got; up, lo = bands(table, day, op, slot); side = target(px, up, lo)
     print(f"{day} {slot} NY  QQQ {px:.2f}  lines {lo:.2f} / {up:.2f}  -> {side:+d}", flush=True)
     if side:
-        sl, tp = points(table, day, px); d = ("below", "above") if side > 0 else ("above", "below")
-        send(f"LUCID {PLAN} · {uk(day, slot)} UK\n{'🟢 BUY' if side > 0 else '🔴 SELL'} {QTY} MNQ at market\n"
-             f"Stop: {sl} points {d[0]} your entry (about -${sl * 2 * QTY:,})\nTake-profit: {tp} points {d[1]} your entry (about +${tp * 2 * QTY:,})\n"
+        sl, tp = points(table, day, px); n = max(1, min(QTY, int(RISK // (sl * 2)))); d = ("below", "above") if side > 0 else ("above", "below")
+        send(f"LUCID {PLAN} · {uk(day, slot)} UK\n{'🟢 BUY' if side > 0 else '🔴 SELL'} {n} MNQ at market\n"
+             f"Stop: {sl} points {d[0]} your entry (about -${sl * 2 * n:,})\nTake-profit: {tp} points {d[1]} your entry (about +${tp * 2 * n:,})\n"
              f"Put both orders in with the trade. It's the only trade today.\nMore than 15 min late? Skip it.")
         st["pos"] = side; st["log"].append([day, slot, side, px])
     return True

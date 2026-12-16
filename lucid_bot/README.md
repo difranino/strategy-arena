@@ -8,14 +8,15 @@
 - Buy above max(open, yesterday's close) x (1 + 1.25 x noise), sell below min(open, yesterday's close) x (1 - 1.25 x noise). Noise = usual move from the open at that time of day, last 14 sessions.
 - Stop 0.20 x and take-profit 0.60 x the average daily range. Close at 16:00 New York.
 
-| Funded account | MNQ | Withdraw when profit reaches |
-|---|---|---|
-| Flex 50K | 1 | $2,000 |
-| Flex 100K | 2 | $3,750 |
-| Flex 150K, steadier | 2 | $4,500 |
-| Flex 150K, more profit | 3 | $6,000 |
+| Funded account | Most MNQ | Max risk per trade | Ask for a payout at | Always leave inside |
+|---|---|---|---|---|
+| Flex 50K | 1 | $150 (never below 1 MNQ) | $2,500 profit | $2,000 |
+| Flex 100K | 1 | $200 (never below 1 MNQ) | $3,500 profit | $3,000 |
+| Flex 150K | 2 | $300 | $5,000 profit | $4,500 |
 
-Each withdrawal is half the profit, up to Lucid's cap, after 5 qualifying days.
+Lucid also needs 5 separate days of $150 / $200 / $250 for each payout. A payout is half the profit at most, up to Lucid's cap.
+
+Why leave money inside: the first payout fixes Lucid's fail line $100 above the start. With a thin cushion, a normal losing run then ends the account.
 
 ## Connect Telegram (once, from the phone)
 1. In Telegram open **@BotFather**, send `/newbot`, follow the steps, copy the **token**. Never post the token anywhere else.
@@ -30,4 +31,6 @@ Each withdrawal is half the profit, up to Lucid's cap, after 5 qualifying days.
 It reads them only while it is running (US market hours).
 
 ## How it was tested
-68,736 combinations of entry, filter, stop, take-profit and exit on minute data from Jan 2016 to Nov 2026 (index scaled to 26,000, 1.5 points cost per trade, extra half point on stops), then 57,600 account setups on LucidFlex and LucidPro, started already funded on every possible date. Parameters were ranked on 2016-2021 and looked at again on 2022-2026. Picking last year's best from all combinations did poorly the next year, so expect real results below these tests. Entering 3 to 10 minutes late cut the 2024-2026 results by more than half in most tests. Past results do not guarantee future results.
+68,736 combinations of entry, filter, stop, take-profit and exit on minute data from Jan 2016 to Nov 2026 (index scaled to 26,000, 1.5 points cost per trade, extra half point on stops), then account setups on LucidFlex and LucidPro, started already funded on every possible date. Parameters were ranked on 2016-2021 and looked at again on 2022-2026. Picking last year's best from all combinations did poorly the next year, so expect real results below these tests. Entering 3 to 10 minutes late cut the 2024-2026 results by more than half in most tests. Past results do not guarantee future results.
+
+**Update, 16 Dec 2026.** The same rules made money on 2005-2015 too, years not used to build them (about $216 a month per MNQ, 9 of 11 years positive). A portfolio was tested on 8 markets with data from 2005: 371,124 combinations. Adding the same breakout on MES, M2K and MGC beat Nasdaq alone in 2006-2020 at equal risk, but in 2026 it blew the 150K test account in July with no payout. Keep those on Sim.
