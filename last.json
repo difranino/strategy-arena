@@ -1,12 +1,12 @@
 {
- "time": "Tue 15 Dec 12:00 UTC",
+ "time": "Wed 16 Dec 04:00 UTC",
  "mode": "long_only",
  "targets": {
   "BTC": 0.0,
   "ETH": 0.0
  },
  "prices": {
-  "BTC": 45349.48,
-  "ETH": 1387.07
+  "BTC": 44830.4,
+  "ETH": 1402.92
  }
 }
