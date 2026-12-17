@@ -1,0 +1,19 @@
+{
+ "day": null,
+ "pos": 0,
+ "done": [],
+ "log": [],
+ "accts": {
+  "50K": {
+   "stage": "funded",
+   "balance": 50000,
+   "floor": 48000,
+   "qual": [],
+   "payouts": 0,
+   "known": false,
+   "last_day": null,
+   "prev": 50000,
+   "best": 0
+  }
+ }
+}
