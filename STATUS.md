@@ -1,11 +1,11 @@
 # Trend Bot - current positions
 
-Updated after the 4h candle that closed **Fri 25 Dec 16:00 UTC** (data: Binance).
+Updated after the 4h candle that closed **Fri 25 Dec 20:00 UTC** (data: Binance).
 
 | Coin | Hold now | Price |
 |---|---|---|
-| BTC | **CASH (none of this coin)** | $49,463 |
-| ETH | **CASH (none of this coin)** | $1,574 |
+| BTC | **CASH (none of this coin)** | $49,462 |
+| ETH | **CASH (none of this coin)** | $1,577 |
 
 Mode: long-only (Kraken Pro spot). HOLD = half your pot in that coin, CASH = none.
 
